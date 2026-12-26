@@ -19,6 +19,7 @@ import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
@@ -109,14 +110,14 @@ public class Problem {
 
     @PrePersist
     protected void onCreate() {
-        Instant now = Instant.now();
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
         this.createdAt = now;
         this.updatedAt = now;
     }
 
     @PreUpdate
     protected void onUpdate() {
-        this.updatedAt = Instant.now();
+        this.updatedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
     }
 
     /**
@@ -128,7 +129,7 @@ public class Problem {
         this.status = newStatus;
         if (newStatus == ProblemStatus.SOLVED) {
             if (this.solvedAt == null) {
-                this.solvedAt = Instant.now();
+                this.solvedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
             }
         } else if (newStatus == ProblemStatus.UNSOLVED) {
             this.solvedAt = null;

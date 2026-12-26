@@ -1,20 +1,17 @@
 package com.prepforge.repository;
 
 import com.prepforge.entity.User;
+import com.prepforge.support.PostgresIntegrationTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@SpringBootTest
-@ActiveProfiles("test")
 @Transactional
-class UserRepositoryTest {
+class UserRepositoryTest extends PostgresIntegrationTest {
 
     @Autowired
     private UserRepository userRepository;
