@@ -14,4 +14,8 @@ public interface SolutionRepository extends JpaRepository<Solution, Long> {
     List<Solution> findByProblemIdAndProblemUserIdOrderByCreatedAtAscIdAsc(Long problemId, Long userId);
 
     Optional<Solution> findByIdAndProblemIdAndProblemUserId(Long id, Long problemId, Long userId);
+
+    Optional<Solution> findByProblemIdAndTitleIgnoreCaseAndLanguageIgnoreCase(
+            Long problemId, String title, String language
+    );
 }

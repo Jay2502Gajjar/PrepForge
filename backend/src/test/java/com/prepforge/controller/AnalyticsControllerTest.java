@@ -4,8 +4,10 @@ import com.prepforge.config.SecurityConfig;
 import com.prepforge.dto.AnalyticsOverviewResponse;
 import com.prepforge.dto.TopicWeaknessResponse;
 import com.prepforge.security.JwtService;
+import com.prepforge.security.RestAccessDeniedHandler;
 import com.prepforge.security.RestAuthenticationEntryPoint;
 import com.prepforge.service.AnalyticsService;
+import com.prepforge.service.PatService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -27,7 +29,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import({
         SecurityConfig.class,
         JwtService.class,
-        RestAuthenticationEntryPoint.class
+        RestAuthenticationEntryPoint.class,
+        RestAccessDeniedHandler.class
 })
 @ActiveProfiles("test")
 class AnalyticsControllerTest {
@@ -40,6 +43,9 @@ class AnalyticsControllerTest {
 
     @MockitoBean
     private AnalyticsService analyticsService;
+
+    @MockitoBean
+    private PatService patService;
 
     @MockitoBean
     private UserDetailsService userDetailsService;

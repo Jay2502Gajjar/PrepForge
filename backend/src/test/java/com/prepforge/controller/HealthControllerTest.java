@@ -3,8 +3,10 @@ package com.prepforge.controller;
 import com.prepforge.config.SecurityConfig;
 import com.prepforge.dto.HealthResponse;
 import com.prepforge.security.JwtService;
+import com.prepforge.security.RestAccessDeniedHandler;
 import com.prepforge.security.RestAuthenticationEntryPoint;
 import com.prepforge.service.HealthService;
+import com.prepforge.service.PatService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -21,7 +23,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(HealthController.class)
 @Import({
         SecurityConfig.class,
-        RestAuthenticationEntryPoint.class
+        RestAuthenticationEntryPoint.class,
+        RestAccessDeniedHandler.class
 })
 class HealthControllerTest {
 
@@ -33,6 +36,9 @@ class HealthControllerTest {
 
     @MockitoBean
     private JwtService jwtService;
+
+    @MockitoBean
+    private PatService patService;
 
     @MockitoBean
     private UserDetailsService userDetailsService;

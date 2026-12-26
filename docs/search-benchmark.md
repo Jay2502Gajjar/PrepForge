@@ -4,11 +4,13 @@ Measured live on **Neon PostgreSQL 18.7** using [benchmark_search.sql](./benchma
 
 ## Summary
 
-| Query Strategy | Execution Time | Planning Time | Shared Buffer Hits | Rows Removed by Filter | Speedup vs. `ILIKE` |
-|---|---:|---:|---:|---:|---:|
-| `ILIKE '%dynamic%'` (Seq Scan) | **7.123 ms** | 0.360 ms | 456 | 9,981 | 1.0× (baseline) |
-| `tsvector` + `websearch_to_tsquery` (planner default Seq Scan at 10k in-RAM rows) | **1.552 ms** | 0.247 ms | 456 | 9,980 | **4.6×** |
-| `tsvector` + **GIN Bitmap Index Scan** (`idx_problems_search_vector`, `SET LOCAL enable_seqscan = off`) | **0.559 ms** | 0.348 ms | **123** | 0 (exact index match) | **12.7×** |
+> **Note on `456` vs. `123`:** Those are **shared buffer page hits** (`Buffers: shared hit`, 8 KB pages read from PostgreSQL's buffer cache), **not** matching row counts. All three queries searched the exact same `'dynamic'` term across the same 10,000 synthetic rows and returned the exact same **20 rows** (`rows=20.00 loops=1`).
+
+| Query Strategy | Rows Returned | Execution Time | Planning Time | Shared Buffer Hits (8 KB pages) | Rows Removed by Filter | Speedup vs. `ILIKE` |
+|---|---:|---:|---:|---:|---:|---:|
+| `ILIKE '%dynamic%'` (Seq Scan) | 20 | **7.123 ms** | 0.360 ms | 456 | 9,981 | 1.0× (baseline) |
+| `tsvector` + `websearch_to_tsquery` (planner default Seq Scan at 10k in-RAM rows) | 20 | **1.552 ms** | 0.247 ms | 456 | 9,980 | **4.6×** |
+| `tsvector` + **GIN Bitmap Index Scan** (`idx_problems_search_vector`, `SET LOCAL enable_seqscan = off`) | 20 | **0.559 ms** | 0.348 ms | **123** | 0 (exact index match) | **12.7×** |
 
 > **Why PostgreSQL picked Seq Scan by default at 10k rows:** At 10,000 synthetic rows fitting completely in Neon's shared buffer cache (455 heap pages), PostgreSQL's cost model estimated the Seq Scan slightly cheaper in total I/O than a GIN bitmap scan (`581.41` vs `409.29` after `enable_seqscan = off`, due to `ts_rank` and GIN recheck heuristics over a single user). Even so, `Bitmap Index Scan on idx_problems_search_vector` cut **execution time to 0.559 ms (12.7× faster than `ILIKE`)** and **buffer reads by 73% (456 → 123)**. As total rows across users grow beyond memory or selectivity sharpens, the planner switches to `idx_problems_search_vector` automatically.
 

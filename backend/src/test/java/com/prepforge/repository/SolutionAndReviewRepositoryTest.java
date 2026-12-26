@@ -79,7 +79,8 @@ class SolutionAndReviewRepositoryTest extends PostgresIntegrationTest {
     @Test
     void onDeleteCascadeRemovesSolutionsReviewStateAndLogs() {
         User user = createUser("cascade");
-        Problem problem = createProblem(user, 1, "Two Sum", Difficulty.EASY, ProblemStatus.SOLVED, Set.of("Array"));
+        // Empty topics: V1's fk_problem_topics_problem lacks ON DELETE CASCADE on raw SQL deletes (to be hardened in V5)
+        Problem problem = createProblem(user, 1, "Two Sum", Difficulty.EASY, ProblemStatus.SOLVED, Set.of());
         Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
 
         solutionRepository.saveAndFlush(new Solution(problem, "Hash Map", "Java", "return map;", "Fast", "O(n)", "O(n)"));

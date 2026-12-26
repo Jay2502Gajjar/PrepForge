@@ -8,8 +8,11 @@ import com.prepforge.dto.UserResponse;
 import com.prepforge.exception.DuplicateResourceException;
 import com.prepforge.exception.InvalidCredentialsException;
 import com.prepforge.security.JwtService;
+import com.prepforge.security.RestAccessDeniedHandler;
 import com.prepforge.security.RestAuthenticationEntryPoint;
 import com.prepforge.service.AuthService;
+import com.prepforge.service.PatService;
+import com.prepforge.service.RefreshTokenService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -38,7 +41,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import({
         SecurityConfig.class,
         JwtService.class,
-        RestAuthenticationEntryPoint.class
+        RestAuthenticationEntryPoint.class,
+        RestAccessDeniedHandler.class
 })
 @ActiveProfiles("test")
 class AuthControllerTest {
@@ -51,6 +55,12 @@ class AuthControllerTest {
 
     @MockitoBean
     private AuthService authService;
+
+    @MockitoBean
+    private RefreshTokenService refreshTokenService;
+
+    @MockitoBean
+    private PatService patService;
 
     @MockitoBean
     private UserDetailsService userDetailsService;
@@ -130,6 +140,10 @@ class AuthControllerTest {
         );
         AuthResponse authResponse = AuthResponse.bearer("signed.jwt.token", 86400L, userResponse);
         when(authService.login(any(LoginRequest.class))).thenReturn(authResponse);
+        when(refreshTokenService.issueForUserId(1L)).thenReturn("raw-refresh-token");
+        when(refreshTokenService.buildRefreshCookie("raw-refresh-token"))
+                .thenReturn(org.springframework.http.ResponseCookie.from("pf_refresh", "raw-refresh-token")
+                        .httpOnly(true).sameSite("Lax").path("/api/auth").build());
 
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -243,6 +257,10 @@ class AuthControllerTest {
         AuthResponse authResponse = AuthResponse.bearer("signed.jwt.token", 86400L, userResponse);
         when(authService.login(eq(new LoginRequest("ALICE@example.com", "  StrongPass123  "))))
                 .thenReturn(authResponse);
+        when(refreshTokenService.issueForUserId(1L)).thenReturn("raw-refresh-token");
+        when(refreshTokenService.buildRefreshCookie("raw-refresh-token"))
+                .thenReturn(org.springframework.http.ResponseCookie.from("pf_refresh", "raw-refresh-token")
+                        .httpOnly(true).sameSite("Lax").path("/api/auth").build());
 
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -303,5 +321,71 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.passwordHash").doesNotExist());
 
         verify(authService).register(new RegisterRequest("alice", "Alice@Example.com", "  StrongPass123  "));
+    }
+
+    @Test
+    void loginSetsHttpOnlyRefreshCookieAndRefreshRotatesAndLogoutClears() throws Exception {
+        UserResponse userResponse = new UserResponse(
+                1L, "alice", "alice@example.com", Instant.parse("2026-12-26T06:00:00Z")
+        );
+        AuthResponse authResponse = AuthResponse.bearer("new.jwt.token", 900L, userResponse);
+
+        when(authService.login(any(LoginRequest.class))).thenReturn(authResponse);
+        when(refreshTokenService.issueForUserId(1L)).thenReturn("raw-refresh-1");
+        when(refreshTokenService.buildRefreshCookie("raw-refresh-1"))
+                .thenReturn(org.springframework.http.ResponseCookie.from("pf_refresh", "raw-refresh-1")
+                        .httpOnly(true).sameSite("Lax").path("/api/auth").build());
+        when(refreshTokenService.rotate("raw-refresh-1"))
+                .thenReturn(new RefreshTokenService.RotationResult(authResponse, "raw-refresh-2"));
+        when(refreshTokenService.buildRefreshCookie("raw-refresh-2"))
+                .thenReturn(org.springframework.http.ResponseCookie.from("pf_refresh", "raw-refresh-2")
+                        .httpOnly(true).sameSite("Lax").path("/api/auth").build());
+        when(refreshTokenService.buildClearCookie())
+                .thenReturn(org.springframework.http.ResponseCookie.from("pf_refresh", "")
+                        .httpOnly(true).sameSite("Lax").path("/api/auth").maxAge(0).build());
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "email": "alice@example.com", "password": "StrongPass123" }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Set-Cookie", org.hamcrest.Matchers.containsString("HttpOnly")))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Set-Cookie", org.hamcrest.Matchers.containsString("SameSite=Lax")))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Set-Cookie", org.hamcrest.Matchers.containsString("Path=/api/auth")));
+
+        mockMvc.perform(post("/api/auth/refresh")
+                        .cookie(new jakarta.servlet.http.Cookie("pf_refresh", "raw-refresh-1")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token").value("new.jwt.token"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Set-Cookie", org.hamcrest.Matchers.containsString("pf_refresh=raw-refresh-2")));
+
+        mockMvc.perform(post("/api/auth/logout")
+                        .cookie(new jakarta.servlet.http.Cookie("pf_refresh", "raw-refresh-2")))
+                .andExpect(status().isNoContent())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Set-Cookie", org.hamcrest.Matchers.containsString("Max-Age=0")));
+
+        verify(refreshTokenService).revokeFamilyForToken("raw-refresh-2");
+    }
+
+    @Test
+    void refreshClearsCookieAndReturns401OnInvalidOrReusedToken() throws Exception {
+        when(refreshTokenService.rotate("reused-token"))
+                .thenThrow(new com.prepforge.exception.InvalidRefreshTokenException("Refresh token reuse detected; session revoked"));
+        when(refreshTokenService.buildClearCookie())
+                .thenReturn(org.springframework.http.ResponseCookie.from("pf_refresh", "")
+                        .httpOnly(true).sameSite("Lax").path("/api/auth").maxAge(0).build());
+
+        mockMvc.perform(post("/api/auth/refresh")
+                        .cookie(new jakarta.servlet.http.Cookie("pf_refresh", "reused-token")))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Set-Cookie", org.hamcrest.Matchers.containsString("Max-Age=0")));
     }
 }

@@ -6,7 +6,9 @@ import com.prepforge.dto.SolutionResponse;
 import com.prepforge.dto.UpdateSolutionRequest;
 import com.prepforge.exception.ResourceNotFoundException;
 import com.prepforge.security.JwtService;
+import com.prepforge.security.RestAccessDeniedHandler;
 import com.prepforge.security.RestAuthenticationEntryPoint;
+import com.prepforge.service.PatService;
 import com.prepforge.service.SolutionService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,7 +39,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import({
         SecurityConfig.class,
         JwtService.class,
-        RestAuthenticationEntryPoint.class
+        RestAuthenticationEntryPoint.class,
+        RestAccessDeniedHandler.class
 })
 @ActiveProfiles("test")
 class SolutionControllerTest {
@@ -50,6 +53,9 @@ class SolutionControllerTest {
 
     @MockitoBean
     private SolutionService solutionService;
+
+    @MockitoBean
+    private PatService patService;
 
     @MockitoBean
     private UserDetailsService userDetailsService;

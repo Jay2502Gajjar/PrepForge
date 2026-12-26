@@ -12,7 +12,9 @@ import com.prepforge.entity.ProblemStatus;
 import com.prepforge.exception.DuplicateResourceException;
 import com.prepforge.exception.ResourceNotFoundException;
 import com.prepforge.security.JwtService;
+import com.prepforge.security.RestAccessDeniedHandler;
 import com.prepforge.security.RestAuthenticationEntryPoint;
+import com.prepforge.service.PatService;
 import com.prepforge.service.ProblemSearchService;
 import com.prepforge.service.ProblemService;
 import org.junit.jupiter.api.Test;
@@ -46,7 +48,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import({
         SecurityConfig.class,
         JwtService.class,
-        RestAuthenticationEntryPoint.class
+        RestAuthenticationEntryPoint.class,
+        RestAccessDeniedHandler.class
 })
 @ActiveProfiles("test")
 class ProblemControllerTest {
@@ -62,6 +65,9 @@ class ProblemControllerTest {
 
     @MockitoBean
     private ProblemSearchService problemSearchService;
+
+    @MockitoBean
+    private PatService patService;
 
     @MockitoBean
     private UserDetailsService userDetailsService;

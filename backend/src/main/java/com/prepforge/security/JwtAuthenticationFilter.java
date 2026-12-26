@@ -1,11 +1,13 @@
 package com.prepforge.security;
 
+import com.prepforge.service.PatService;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -14,11 +16,13 @@ import org.springframework.security.web.authentication.WebAuthenticationDetailsS
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.util.List;
+import java.util.Optional;
 
 /**
- * Validates {@code Authorization: Bearer <token>} headers and populates {@link SecurityContextHolder}.
- * Invalid, malformed, or expired tokens leave the request unauthenticated without throwing 500 errors.
- * Registered exclusively inside {@code SecurityConfig}'s filter chain (not as a global servlet filter).
+ * Authenticates {@code Authorization: Bearer <token>} headers for both JWTs ({@code AUTH_JWT})
+ * and Personal Access Tokens ({@code pf_pat_...}, {@code AUTH_PAT} + {@code SCOPE_*}).
+ * Registered exclusively inside {@code SecurityConfig}'s filter chain (no {@code @Component}).
  */
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
@@ -26,10 +30,16 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtService jwtService;
     private final UserDetailsService userDetailsService;
+    private final PatService patService;
 
-    public JwtAuthenticationFilter(JwtService jwtService, UserDetailsService userDetailsService) {
+    public JwtAuthenticationFilter(
+            JwtService jwtService,
+            UserDetailsService userDetailsService,
+            PatService patService
+    ) {
         this.jwtService = jwtService;
         this.userDetailsService = userDetailsService;
+        this.patService = patService;
     }
 
     @Override
@@ -50,6 +60,36 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
 
+        if (token.startsWith(PatService.PAT_PREFIX)) {
+            authenticatePat(token, request);
+        } else {
+            authenticateJwt(token, request);
+        }
+
+        filterChain.doFilter(request, response);
+    }
+
+    private void authenticatePat(String rawToken, HttpServletRequest request) {
+        try {
+            Optional<PatService.AuthenticatedPat> pat = patService.authenticateAndTouch(rawToken);
+            if (pat.isPresent()) {
+                UsernamePasswordAuthenticationToken authentication =
+                        new UsernamePasswordAuthenticationToken(
+                                pat.get().userEmail(),
+                                null,
+                                pat.get().authorities()
+                        );
+                authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+                SecurityContextHolder.getContext().setAuthentication(authentication);
+            } else {
+                SecurityContextHolder.clearContext();
+            }
+        } catch (RuntimeException ex) {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    private void authenticateJwt(String token, HttpServletRequest request) {
         try {
             String email = jwtService.extractSubject(token);
             if (email != null && SecurityContextHolder.getContext().getAuthentication() == null) {
@@ -59,7 +99,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                             new UsernamePasswordAuthenticationToken(
                                     userDetails,
                                     null,
-                                    userDetails.getAuthorities()
+                                    List.of(new SimpleGrantedAuthority(PatService.AUTH_JWT))
                             );
                     authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                     SecurityContextHolder.getContext().setAuthentication(authentication);
@@ -68,7 +108,5 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         } catch (JwtException | IllegalArgumentException | UsernameNotFoundException ex) {
             SecurityContextHolder.clearContext();
         }
-
-        filterChain.doFilter(request, response);
     }
 }
