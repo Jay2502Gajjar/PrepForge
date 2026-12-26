@@ -3,12 +3,16 @@ package com.prepforge.controller;
 import com.prepforge.dto.CreateProblemRequest;
 import com.prepforge.dto.PagedResponse;
 import com.prepforge.dto.ProblemResponse;
+import com.prepforge.dto.ProblemSearchResultResponse;
 import com.prepforge.dto.UpdateProblemRequest;
 import com.prepforge.dto.UpdateProblemStatusRequest;
 import com.prepforge.entity.Difficulty;
 import com.prepforge.entity.ProblemStatus;
+import com.prepforge.service.ProblemSearchService;
 import com.prepforge.service.ProblemService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -33,9 +37,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class ProblemController {
 
     private final ProblemService problemService;
+    private final ProblemSearchService problemSearchService;
 
-    public ProblemController(ProblemService problemService) {
+    public ProblemController(ProblemService problemService, ProblemSearchService problemSearchService) {
         this.problemService = problemService;
+        this.problemSearchService = problemSearchService;
     }
 
     @PostMapping
@@ -67,6 +73,17 @@ public class ProblemController {
                 size
         );
         return ResponseEntity.ok(response);
+    }
+
+    @GetMapping("/search")
+    public ResponseEntity<PagedResponse<ProblemSearchResultResponse>> searchProblems(
+            Authentication authentication,
+            @RequestParam @NotBlank(message = "Search query is required")
+            @Size(max = 200, message = "Search query must not exceed 200 characters") String q,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size
+    ) {
+        return ResponseEntity.ok(problemSearchService.search(authentication.getName(), q, page, size));
     }
 
     @GetMapping("/{id}")

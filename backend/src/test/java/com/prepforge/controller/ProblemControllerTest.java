@@ -4,6 +4,7 @@ import com.prepforge.config.SecurityConfig;
 import com.prepforge.dto.CreateProblemRequest;
 import com.prepforge.dto.PagedResponse;
 import com.prepforge.dto.ProblemResponse;
+import com.prepforge.dto.ProblemSearchResultResponse;
 import com.prepforge.dto.UpdateProblemRequest;
 import com.prepforge.dto.UpdateProblemStatusRequest;
 import com.prepforge.entity.Difficulty;
@@ -12,6 +13,7 @@ import com.prepforge.exception.DuplicateResourceException;
 import com.prepforge.exception.ResourceNotFoundException;
 import com.prepforge.security.JwtService;
 import com.prepforge.security.RestAuthenticationEntryPoint;
+import com.prepforge.service.ProblemSearchService;
 import com.prepforge.service.ProblemService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -57,6 +59,9 @@ class ProblemControllerTest {
 
     @MockitoBean
     private ProblemService problemService;
+
+    @MockitoBean
+    private ProblemSearchService problemSearchService;
 
     @MockitoBean
     private UserDetailsService userDetailsService;
@@ -260,5 +265,39 @@ class ProblemControllerTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409))
                 .andExpect(jsonPath("$.message").value("LeetCode problem #1 already exists"));
+    }
+
+    @Test
+    void searchReturnsRankedResultsAndRejectsBlankOrMissingQuery() throws Exception {
+        String bearer = mockAuthenticatedUser();
+        Instant now = Instant.parse("2026-12-26T06:00:00Z");
+        when(problemSearchService.search("alice@example.com", "dynamic", 0, 20))
+                .thenReturn(new PagedResponse<>(
+                        List.of(new ProblemSearchResultResponse(
+                                42L, 198, "House Robber", null, Difficulty.MEDIUM,
+                                ProblemStatus.SOLVED, List.of("Dynamic Programming"),
+                                "DP recurrence", now, now, now, 0.75
+                        )),
+                        0, 20, 1L, 1
+                ));
+
+        mockMvc.perform(get("/api/problems/search")
+                        .header("Authorization", bearer)
+                        .param("q", "dynamic"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].id").value(42))
+                .andExpect(jsonPath("$.items[0].rank").value(0.75))
+                .andExpect(jsonPath("$.items[0].topics[0]").value("Dynamic Programming"));
+
+        mockMvc.perform(get("/api/problems/search")
+                        .header("Authorization", bearer)
+                        .param("q", "   "))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+
+        mockMvc.perform(get("/api/problems/search")
+                        .header("Authorization", bearer))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
     }
 }
